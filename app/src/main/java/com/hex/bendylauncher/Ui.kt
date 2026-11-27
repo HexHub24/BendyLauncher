@@ -1,0 +1,350 @@
+package com.hex.bendylauncher
+
+import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.item
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
+import java.util.Date
+
+private val TileColor = Color(0xFF232A4A)
+private val FocusColor = Color.White
+
+/** TV focus look: grows slightly and gets a white outline when the D-pad lands on it. */
+@Composable
+fun Modifier.tvFocus(shape: Shape, onClick: () -> Unit): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.06f else 1f, label = "focusScale")
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .border(3.dp, if (focused) FocusColor else Color.Transparent, shape)
+        .clip(shape)
+        .clickable(onClick = onClick)
+}
+
+@Composable
+fun HomeScreen(vm: LauncherViewModel) {
+    val context = LocalContext.current
+    val tiles = if (vm.editMode) vm.ordered() else vm.visibleApps()
+    val firstFocus = remember { FocusRequester() }
+
+    // Back leaves edit mode; on the home screen itself it does nothing.
+    BackHandler { vm.editMode = false }
+
+    LaunchedEffect(tiles.isNotEmpty(), vm.active) {
+        delay(300)
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0B1026), Color(0xFF241552))))
+            .padding(horizontal = 48.dp, vertical = 28.dp)
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            TopBar(vm)
+            Spacer(Modifier.height(12.dp))
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                itemsIndexed(tiles, key = { _, app -> app.pkg }) { index, app ->
+                    AppTile(
+                        app = app,
+                        dimmed = vm.editMode && !vm.isVisible(app),
+                        focusRequester = if (index == 0) firstFocus else null,
+                    ) {
+                        if (vm.editMode) vm.dialog = DialogState.EditApp(app.pkg)
+                        else Apps.launch(context, app.pkg)
+                    }
+                }
+                item(key = "__settings") {
+                    LabelTile("Settings") { Apps.openSettings(context) }
+                }
+            }
+        }
+    }
+
+    DialogHost(vm)
+}
+
+@Composable
+private fun TopBar(vm: LauncherViewModel) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        PillButton("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles }
+        Spacer(Modifier.width(16.dp))
+        PillButton(if (vm.editMode) "Done" else "Edit apps") { vm.editMode = !vm.editMode }
+        Spacer(Modifier.weight(1f))
+        Clock()
+    }
+}
+
+@Composable
+private fun Clock() {
+    val context = LocalContext.current
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(15_000)
+        }
+    }
+    Text(
+        text = DateFormat.getTimeFormat(context).format(Date(now)),
+        color = Color.White,
+        fontSize = 28.sp,
+        fontWeight = FontWeight.Medium,
+    )
+}
+
+@Composable
+private fun PillButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .tvFocus(RoundedCornerShape(50), onClick)
+            .background(Color(0x33FFFFFF))
+            .padding(horizontal = 22.dp, vertical = 10.dp)
+    ) {
+        Text(text, color = Color.White, fontSize = 18.sp)
+    }
+}
+
+@Composable
+private fun AppTile(
+    app: AppEntry,
+    dimmed: Boolean,
+    focusRequester: FocusRequester?,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .alpha(if (dimmed) 0.4f else 1f)
+            .tvFocus(RoundedCornerShape(14.dp), onClick)
+            .background(TileColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (app.banner != null) {
+            Image(
+                bitmap = app.banner,
+                contentDescription = app.label,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(bitmap = app.icon, contentDescription = null, modifier = Modifier.size(64.dp))
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    app.label,
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+        }
+        if (dimmed) {
+            Text(
+                "Hidden",
+                color = Color.White,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LabelTile(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(16f / 9f)
+            .tvFocus(RoundedCornerShape(14.dp), onClick)
+            .background(TileColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+// ---------------------------------------------------------------- dialogs
+
+private class DialogAction(val label: String, val onClick: () -> Unit)
+
+@Composable
+private fun DialogHost(vm: LauncherViewModel) {
+    when (val state = vm.dialog) {
+        null -> Unit
+
+        DialogState.Profiles -> {
+            val actions = buildList {
+                vm.profiles.forEach { name ->
+                    add(DialogAction(if (name == vm.active) "$name  (current)" else name) {
+                        vm.switchProfile(name)
+                        vm.dialog = null
+                    })
+                }
+                add(DialogAction("+ Add profile") { vm.dialog = DialogState.NewProfile })
+                if (vm.profiles.size > 1) {
+                    add(DialogAction("Delete \"${vm.active}\"") {
+                        vm.deleteActiveProfile()
+                        vm.dialog = null
+                    })
+                }
+                add(DialogAction("Close") { vm.dialog = null })
+            }
+            ActionDialog("Who's watching?", actions) { vm.dialog = null }
+        }
+
+        DialogState.NewProfile -> NewProfileDialog(
+            onCreate = {
+                vm.addProfile(it)
+                vm.dialog = null
+            },
+            onDismiss = { vm.dialog = null },
+        )
+
+        is DialogState.EditApp -> {
+            val app = vm.apps.firstOrNull { it.pkg == state.pkg }
+            if (app != null) {
+                val actions = listOf(
+                    DialogAction("Move earlier") { vm.move(app.pkg, -1) },
+                    DialogAction("Move later") { vm.move(app.pkg, 1) },
+                    DialogAction(if (vm.isVisible(app)) "Hide from home" else "Show on home") {
+                        vm.setVisible(app.pkg, !vm.isVisible(app))
+                    },
+                    DialogAction("Done") { vm.dialog = null },
+                )
+                ActionDialog(app.label, actions) { vm.dialog = null }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionDialog(title: String, actions: List<DialogAction>, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        val first = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            delay(100)
+            runCatching { first.requestFocus() }
+        }
+        DialogCard(title) {
+            actions.forEachIndexed { index, action ->
+                DialogButton(action.label, if (index == 0) first else null, action.onClick)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewProfileDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onDismiss) {
+        DialogCard("New profile") {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                label = { Text("Name") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DialogButton("Create", null) { onCreate(name) }
+            DialogButton("Cancel", null, onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun DialogCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xFF1B1F3B),
+        modifier = Modifier.widthIn(min = 360.dp, max = 520.dp),
+    ) {
+        Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun DialogButton(text: String, focusRequester: FocusRequester?, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .tvFocus(RoundedCornerShape(12.dp), onClick)
+            .background(Color(0x22FFFFFF))
+            .padding(horizontal = 20.dp, vertical = 12.dp)
+    ) {
+        Text(text, color = Color.White, fontSize = 18.sp)
+    }
+}
