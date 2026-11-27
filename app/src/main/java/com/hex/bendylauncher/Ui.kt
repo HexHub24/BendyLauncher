@@ -335,7 +335,7 @@ private fun DialogHost(vm: LauncherViewModel) {
         DialogState.WeatherLocation -> WeatherLocationDialog(
             current = vm.weatherCity,
             onSave = {
-                vm.setWeatherCity(it)
+                vm.updateWeatherCity(it)
                 vm.dialog = null
             },
             onDismiss = { vm.dialog = null },

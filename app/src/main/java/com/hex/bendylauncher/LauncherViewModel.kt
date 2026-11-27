@@ -112,7 +112,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setWeatherCity(city: String) {
+    fun updateWeatherCity(city: String) {
         val clean = city.trim()
         store.weatherCity = clean
         weatherCity = clean
