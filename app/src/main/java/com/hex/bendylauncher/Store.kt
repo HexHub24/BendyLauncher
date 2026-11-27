@@ -28,6 +28,19 @@ class Store(context: Context) {
             prefs.edit().putString("active", value).apply()
         }
 
+    /** Weather city typed by the user; empty means "work it out automatically". */
+    var weatherCity: String
+        get() = prefs.getString("weather_city", null) ?: ""
+        set(value) {
+            prefs.edit().putString("weather_city", value).apply()
+        }
+
+    /** Per-profile background: "theme:<id>" or "url:<link>" (image is cached on disk). */
+    fun background(profile: String): String = prefs.getString("bg_$profile", null) ?: "theme:midnight"
+    fun setBackground(profile: String, value: String) {
+        prefs.edit().putString("bg_$profile", value).apply()
+    }
+
     fun order(profile: String): List<String> = getList("order_$profile")
     fun setOrder(profile: String, value: List<String>) = putList("order_$profile", value)
 
@@ -42,6 +55,7 @@ class Store(context: Context) {
             .remove("order_$profile")
             .remove("shown_$profile")
             .remove("hidden_$profile")
+            .remove("bg_$profile")
             .apply()
     }
 }

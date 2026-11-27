@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +14,9 @@ import kotlinx.coroutines.withContext
 sealed interface DialogState {
     data object Profiles : DialogState
     data object NewProfile : DialogState
+    data object WeatherLocation : DialogState
+    data object Background : DialogState
+    data object BackgroundImage : DialogState
     data class EditApp(val pkg: String) : DialogState
 }
 
@@ -29,15 +33,91 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var editMode by mutableStateOf(false)
     var dialog by mutableStateOf<DialogState?>(null)
 
+    var weather by mutableStateOf<WeatherInfo?>(null)
+        private set
+    var weatherCity by mutableStateOf(store.weatherCity)
+        private set
+
     // Layout of the active profile.
     private var order by mutableStateOf(store.order(active))
     private var shown by mutableStateOf(store.shown(active))
     private var hidden by mutableStateOf(store.hidden(active))
 
+    // Background of the active profile: "theme:<id>" or "url:<link>".
+    var background by mutableStateOf(store.background(active))
+        private set
+    var bgImage by mutableStateOf<ImageBitmap?>(null)
+        private set
+    var bgStatus by mutableStateOf("")
+
+    init {
+        loadBackground()
+    }
+
+    private fun loadBackground() {
+        background = store.background(active)
+        bgStatus = ""
+        val profile = active
+        if (background.startsWith("url:")) {
+            viewModelScope.launch {
+                val image = withContext(Dispatchers.IO) {
+                    Backgrounds.load(getApplication<Application>(), profile)
+                }
+                if (profile == active) bgImage = image
+            }
+        } else {
+            bgImage = null
+        }
+    }
+
+    fun setTheme(id: String) {
+        store.setBackground(active, "theme:$id")
+        loadBackground()
+    }
+
+    fun setImageUrl(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return
+        val url = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+        val profile = active
+        bgStatus = "Downloading..."
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                Backgrounds.download(getApplication<Application>(), url, profile)
+            }
+            if (ok) {
+                store.setBackground(profile, "url:$url")
+                if (profile == active) {
+                    loadBackground()
+                    dialog = null
+                }
+            } else {
+                bgStatus = "Couldn't download that image. Use a direct https link to a .jpg or .png."
+            }
+        }
+    }
+
     fun reload() {
         viewModelScope.launch {
             apps = withContext(Dispatchers.Default) { Apps.load(getApplication<Application>()) }
         }
+    }
+
+    fun refreshWeather() {
+        val city = weatherCity
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { Weather.fetch(city) }
+            // Keep showing the last good reading if this refresh failed.
+            if (result != null) weather = result
+        }
+    }
+
+    fun setWeatherCity(city: String) {
+        val clean = city.trim()
+        store.weatherCity = clean
+        weatherCity = clean
+        weather = null
+        refreshWeather()
     }
 
     /** Called when the Home button is pressed while the launcher is already open. */
@@ -86,6 +166,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         order = store.order(name)
         shown = store.shown(name)
         hidden = store.hidden(name)
+        loadBackground()
         editMode = false
     }
 
@@ -104,6 +185,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val list = profiles - gone
         store.profiles = list
         store.deleteProfile(gone)
+        Backgrounds.fileFor(getApplication<Application>(), gone).delete()
         profiles = list
         switchProfile(list.first())
     }

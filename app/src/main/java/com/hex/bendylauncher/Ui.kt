@@ -90,13 +90,33 @@ fun HomeScreen(vm: LauncherViewModel) {
         runCatching { firstFocus.requestFocus() }
     }
 
+    val theme = Backgrounds.theme(vm.background.removePrefix("theme:"))
+    val image = vm.bgImage
+
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF0B1026), Color(0xFF241552))))
-            .padding(horizontal = 48.dp, vertical = 28.dp)
+            .background(Brush.verticalGradient(listOf(theme.top, theme.bottom)))
     ) {
-        Column(Modifier.fillMaxSize()) {
+        if (vm.background.startsWith("url:") && image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Darken the picture so tiles and text stay readable.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0x66000000), Color(0xB3000000))))
+            )
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 48.dp, vertical = 28.dp)
+        ) {
             TopBar(vm)
             Spacer(Modifier.height(12.dp))
             LazyVerticalGrid(
@@ -131,9 +151,31 @@ private fun TopBar(vm: LauncherViewModel) {
         PillButton("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles }
         Spacer(Modifier.width(16.dp))
         PillButton(if (vm.editMode) "Done" else "Edit apps") { vm.editMode = !vm.editMode }
+        Spacer(Modifier.width(16.dp))
+        PillButton("Background") { vm.dialog = DialogState.Background }
         Spacer(Modifier.weight(1f))
+        WeatherPill(vm)
+        Spacer(Modifier.width(24.dp))
         Clock()
     }
+}
+
+@Composable
+private fun WeatherPill(vm: LauncherViewModel) {
+    // Refresh now, whenever the city changes, then every 20 minutes.
+    LaunchedEffect(vm.weatherCity) {
+        while (true) {
+            vm.refreshWeather()
+            delay(20 * 60_000L)
+        }
+    }
+    val info = vm.weather
+    val text = if (info != null) {
+        "${info.temp}${info.unit} ${info.summary} · ${info.place}"
+    } else {
+        "Weather: set location"
+    }
+    PillButton(text) { vm.dialog = DialogState.WeatherLocation }
 }
 
 @Composable
@@ -160,9 +202,9 @@ private fun PillButton(text: String, onClick: () -> Unit) {
         Modifier
             .tvFocus(RoundedCornerShape(50), onClick)
             .background(Color(0x33FFFFFF))
-            .padding(horizontal = 22.dp, vertical = 10.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        Text(text, color = Color.White, fontSize = 18.sp)
+        Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -269,6 +311,36 @@ private fun DialogHost(vm: LauncherViewModel) {
             onDismiss = { vm.dialog = null },
         )
 
+        DialogState.Background -> {
+            val actions = buildList {
+                Backgrounds.themes.forEach { t ->
+                    val current = vm.background == "theme:${t.id}"
+                    add(DialogAction(if (current) "${t.name}  (current)" else t.name) {
+                        vm.setTheme(t.id)
+                        vm.dialog = null
+                    })
+                }
+                val usingImage = vm.background.startsWith("url:")
+                add(DialogAction(if (usingImage) "Image from web link  (current)" else "Image from web link...") {
+                    vm.bgStatus = ""
+                    vm.dialog = DialogState.BackgroundImage
+                })
+                add(DialogAction("Close") { vm.dialog = null })
+            }
+            ActionDialog("Background for ${vm.active}", actions) { vm.dialog = null }
+        }
+
+        DialogState.BackgroundImage -> BackgroundImageDialog(vm)
+
+        DialogState.WeatherLocation -> WeatherLocationDialog(
+            current = vm.weatherCity,
+            onSave = {
+                vm.setWeatherCity(it)
+                vm.dialog = null
+            },
+            onDismiss = { vm.dialog = null },
+        )
+
         is DialogState.EditApp -> {
             val app = vm.apps.firstOrNull { it.pkg == state.pkg }
             if (app != null) {
@@ -315,6 +387,51 @@ private fun NewProfileDialog(onCreate: (String) -> Unit, onDismiss: () -> Unit) 
                 modifier = Modifier.fillMaxWidth(),
             )
             DialogButton("Create", null) { onCreate(name) }
+            DialogButton("Cancel", null, onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun BackgroundImageDialog(vm: LauncherViewModel) {
+    var url by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = { vm.dialog = null }) {
+        DialogCard("Background image") {
+            Text(
+                "Paste a direct https link to a .jpg or .png picture.",
+                color = Color(0xFFB8BEDD),
+                fontSize = 15.sp,
+            )
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                singleLine = true,
+                label = { Text("Image link") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (vm.bgStatus.isNotEmpty()) {
+                Text(vm.bgStatus, color = Color.White, fontSize = 15.sp)
+            }
+            DialogButton("Download and use", null) { vm.setImageUrl(url) }
+            DialogButton("Back", null) { vm.dialog = DialogState.Background }
+        }
+    }
+}
+
+@Composable
+private fun WeatherLocationDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var city by remember { mutableStateOf(current) }
+    Dialog(onDismissRequest = onDismiss) {
+        DialogCard("Weather location") {
+            OutlinedTextField(
+                value = city,
+                onValueChange = { city = it },
+                singleLine = true,
+                label = { Text("City (for example: Seattle)") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DialogButton("Save", null) { onSave(city) }
+            DialogButton("Use automatic location", null) { onSave("") }
             DialogButton("Cancel", null, onDismiss)
         }
     }
