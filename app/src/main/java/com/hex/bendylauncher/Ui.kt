@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,12 +96,27 @@ fun HomeScreen(vm: LauncherViewModel) {
 
     val theme = Backgrounds.theme(vm.background.removePrefix("theme:"))
     val image = vm.bgImage
+    val wallpaper = if (vm.background.startsWith("wp:")) Backgrounds.wallpaper(vm.background.removePrefix("wp:")) else null
 
     Box(
         Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(theme.top, theme.bottom)))
     ) {
+        if (wallpaper != null) {
+            Image(
+                painter = painterResource(wallpaper.res),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Light shade so tiles and text stay readable without hiding the picture.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0x80000000))))
+            )
+        }
         if (vm.background.startsWith("url:") && image != null) {
             Image(
                 bitmap = image,
@@ -120,7 +139,7 @@ fun HomeScreen(vm: LauncherViewModel) {
             TopBar(vm)
             Spacer(Modifier.height(12.dp))
             LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
+                columns = GridCells.Fixed(if (tiles.size <= 6) 3 else 4),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 contentPadding = PaddingValues(16.dp),
@@ -135,9 +154,6 @@ fun HomeScreen(vm: LauncherViewModel) {
                         else Apps.launch(context, app.pkg)
                     }
                 }
-                item(key = "__settings") {
-                    LabelTile("Settings") { Apps.openSettings(context) }
-                }
             }
         }
     }
@@ -147,12 +163,23 @@ fun HomeScreen(vm: LauncherViewModel) {
 
 @Composable
 private fun TopBar(vm: LauncherViewModel) {
+    val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         PillButton("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles }
         Spacer(Modifier.width(16.dp))
         PillButton(if (vm.editMode) "Done" else "Edit apps") { vm.editMode = !vm.editMode }
         Spacer(Modifier.width(16.dp))
         PillButton("Background") { vm.dialog = DialogState.Background }
+        Spacer(Modifier.width(16.dp))
+        PillButton("Get apps") { Apps.launch(context, "com.android.vending") }
+        if (vm.updateStatus.isNotEmpty()) {
+            Spacer(Modifier.width(16.dp))
+            PillButton(vm.updateStatus) {
+                if (vm.updateStatus.startsWith("Update") || vm.updateStatus.startsWith("Download failed") ||
+                    vm.updateStatus.startsWith("Allow")
+                ) vm.installUpdate()
+            }
+        }
         Spacer(Modifier.weight(1f))
         WeatherPill(vm)
         Spacer(Modifier.width(24.dp))
@@ -280,6 +307,7 @@ private class DialogAction(val label: String, val onClick: () -> Unit)
 
 @Composable
 private fun DialogHost(vm: LauncherViewModel) {
+    val context = LocalContext.current
     when (val state = vm.dialog) {
         null -> Unit
 
@@ -298,6 +326,14 @@ private fun DialogHost(vm: LauncherViewModel) {
                         vm.dialog = null
                     })
                 }
+                add(DialogAction("Check for updates") {
+                    vm.dialog = null
+                    vm.checkUpdate(manual = true)
+                })
+                add(DialogAction("Device settings") {
+                    vm.dialog = null
+                    Apps.openSettings(context)
+                })
                 add(DialogAction("Close") { vm.dialog = null })
             }
             ActionDialog("Who's watching?", actions) { vm.dialog = null }
@@ -313,6 +349,13 @@ private fun DialogHost(vm: LauncherViewModel) {
 
         DialogState.Background -> {
             val actions = buildList {
+                Backgrounds.wallpapers.forEach { w ->
+                    val current = vm.background == "wp:${w.id}"
+                    add(DialogAction(if (current) "${w.name}  (current)" else w.name) {
+                        vm.setWallpaper(w.id)
+                        vm.dialog = null
+                    })
+                }
                 Backgrounds.themes.forEach { t ->
                     val current = vm.background == "theme:${t.id}"
                     add(DialogAction(if (current) "${t.name}  (current)" else t.name) {
@@ -444,7 +487,9 @@ private fun DialogCard(title: String, content: @Composable ColumnScope.() -> Uni
         color = Color(0xFF1B1F3B),
         modifier = Modifier.widthIn(min = 360.dp, max = 520.dp),
     ) {
-        Column(Modifier.padding(28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            Modifier.heightIn(max = 620.dp).verticalScroll(rememberScrollState()).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             content()
         }

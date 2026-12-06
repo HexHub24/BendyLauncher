@@ -11,6 +11,8 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
+class Wallpaper(val id: String, val name: String, val res: Int)
+
 class BgTheme(val id: String, val name: String, val top: Color, val bottom: Color)
 
 object Backgrounds {
@@ -25,6 +27,17 @@ object Backgrounds {
         BgTheme("ember", "Ember", Color(0xFF2D1B12), Color(0xFF8A4B2A)),
         BgTheme("charcoal", "Charcoal", Color(0xFF111827), Color(0xFF374151)),
     )
+
+    val wallpapers = listOf(
+        Wallpaper("aurora", "Aurora", R.drawable.wp_aurora),
+        Wallpaper("dusk", "Twilight", R.drawable.wp_dusk),
+        Wallpaper("night", "Starry night", R.drawable.wp_night),
+        Wallpaper("ocean", "Deep ocean", R.drawable.wp_ocean),
+        Wallpaper("glow", "Glow", R.drawable.wp_glow),
+        Wallpaper("mist", "Misty hills", R.drawable.wp_mist),
+    )
+
+    fun wallpaper(id: String): Wallpaper? = wallpapers.firstOrNull { it.id == id }
 
     fun theme(id: String): BgTheme = themes.firstOrNull { it.id == id } ?: themes.first()
 

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,8 +51,53 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bgStatus by mutableStateOf("")
 
+    // Self-update: "" hides the pill; otherwise it shows this text.
+    var updateStatus by mutableStateOf("")
+        private set
+    private var pending: Updater.Release? = null
+    private var busy = false
+
     init {
         loadBackground()
+        checkUpdate(manual = false)
+    }
+
+    fun checkUpdate(manual: Boolean) {
+        if (busy) return
+        busy = true
+        if (manual) updateStatus = "Checking for updates..."
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val release = withContext(Dispatchers.IO) { Updater.fetchLatest() }
+            busy = false
+            if (release != null && Updater.isNewer(ctx, release)) {
+                pending = release
+                updateStatus = "Update available"
+            } else if (manual) {
+                updateStatus = if (release == null) "Couldn't check for updates" else "You're up to date"
+                delay(4000)
+                if (pending == null) updateStatus = ""
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val release = pending ?: return
+        if (busy) return
+        busy = true
+        updateStatus = "Downloading update..."
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val file = withContext(Dispatchers.IO) { Updater.download(ctx, release) }
+            busy = false
+            if (file == null) {
+                updateStatus = "Download failed - retry"
+            } else {
+                val started = Updater.install(ctx, file)
+                updateStatus = if (started) "Update available"
+                else "Allow installs, then tap again"
+            }
+        }
     }
 
     private fun loadBackground() {
@@ -68,6 +114,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             bgImage = null
         }
+    }
+
+    fun setWallpaper(id: String) {
+        store.setBackground(active, "wp:$id")
+        loadBackground()
     }
 
     fun setTheme(id: String) {

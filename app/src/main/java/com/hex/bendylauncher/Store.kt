@@ -35,8 +35,8 @@ class Store(context: Context) {
             prefs.edit().putString("weather_city", value).apply()
         }
 
-    /** Per-profile background: "theme:<id>" or "url:<link>" (image is cached on disk). */
-    fun background(profile: String): String = prefs.getString("bg_$profile", null) ?: "theme:midnight"
+    /** Per-profile background: "wp:<id>", "theme:<id>" or "url:<link>" (image is cached on disk). */
+    fun background(profile: String): String = prefs.getString("bg_$profile", null) ?: "wp:aurora"
     fun setBackground(profile: String, value: String) {
         prefs.edit().putString("bg_$profile", value).apply()
     }
