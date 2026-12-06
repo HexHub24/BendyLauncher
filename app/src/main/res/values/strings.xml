@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">BendyLauncher</string>
+    <string name="home_service_name">BendyLauncher Home button</string>
+    <string name="home_service_description">Opens BendyLauncher when the Home button would show the standard Google TV home screen. It does not read anything on screen.</string>
 </resources>

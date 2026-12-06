@@ -436,6 +436,13 @@ private fun DialogHost(vm: LauncherViewModel) {
                     vm.dialog = null
                     Apps.launch(context, "com.android.vending")
                 },
+                DialogAction(
+                    if (HomeService.isEnabled(context)) "Home button: on (tap to change)"
+                    else "Make Home button open BendyLauncher"
+                ) {
+                    vm.dialog = null
+                    HomeService.openSettings(context)
+                },
                 DialogAction("Check for updates") {
                     vm.dialog = null
                     vm.checkUpdate(manual = true)
