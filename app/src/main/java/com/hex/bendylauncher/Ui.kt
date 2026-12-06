@@ -45,9 +45,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -83,7 +93,7 @@ fun Modifier.tvFocus(shape: Shape, onClick: () -> Unit): Modifier {
 @Composable
 fun HomeScreen(vm: LauncherViewModel) {
     val context = LocalContext.current
-    val tiles = if (vm.editMode) vm.ordered() else vm.visibleApps()
+    val tiles = vm.visibleApps()
     val firstFocus = remember { FocusRequester() }
 
     // Back leaves edit mode; on the home screen itself it does nothing.
@@ -147,11 +157,11 @@ fun HomeScreen(vm: LauncherViewModel) {
                 itemsIndexed(tiles, key = { _, app -> app.pkg }) { index, app ->
                     AppTile(
                         app = app,
-                        dimmed = vm.editMode && !vm.isVisible(app),
+                        dimmed = false,
                         focusRequester = if (index == 0) firstFocus else null,
+                        onLongPress = { vm.dialog = DialogState.EditApp(app.pkg) },
                     ) {
-                        if (vm.editMode) vm.dialog = DialogState.EditApp(app.pkg)
-                        else Apps.launch(context, app.pkg)
+                        Apps.launch(context, app.pkg)
                     }
                 }
             }
@@ -163,17 +173,12 @@ fun HomeScreen(vm: LauncherViewModel) {
 
 @Composable
 private fun TopBar(vm: LauncherViewModel) {
-    val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        PillButton("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles }
+        GearButton { vm.dialog = DialogState.Settings }
         Spacer(Modifier.width(16.dp))
-        PillButton(if (vm.editMode) "Done" else "Edit apps") { vm.editMode = !vm.editMode }
-        Spacer(Modifier.width(16.dp))
-        PillButton("Background") { vm.dialog = DialogState.Background }
-        Spacer(Modifier.width(16.dp))
-        PillButton("Get apps") { Apps.launch(context, "com.android.vending") }
+        Text(vm.active, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         if (vm.updateStatus.isNotEmpty()) {
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(20.dp))
             PillButton(vm.updateStatus) {
                 if (vm.updateStatus.startsWith("Update") || vm.updateStatus.startsWith("Download failed") ||
                     vm.updateStatus.startsWith("Allow")
@@ -182,9 +187,38 @@ private fun TopBar(vm: LauncherViewModel) {
         }
         Spacer(Modifier.weight(1f))
         WeatherPill(vm)
-        Spacer(Modifier.width(24.dp))
+        Spacer(Modifier.width(28.dp))
         Clock()
     }
+}
+
+@Composable
+private fun GearButton(onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(52.dp)
+            .tvFocus(RoundedCornerShape(50), onClick)
+            .background(Color(0x33FFFFFF))
+            .drawBehind {
+                val c = Offset(size.width / 2, size.height / 2)
+                val r = size.minDimension * 0.30f
+                val w = size.minDimension * 0.075f
+                drawCircle(Color.White, radius = r, center = c, style = Stroke(width = w))
+                drawCircle(Color.White, radius = r * 0.38f, center = c, style = Stroke(width = w))
+                for (i in 0 until 8) {
+                    val a = Math.toRadians(i * 45.0)
+                    val dx = Math.cos(a).toFloat()
+                    val dy = Math.sin(a).toFloat()
+                    drawLine(
+                        Color.White,
+                        start = Offset(c.x + dx * r, c.y + dy * r),
+                        end = Offset(c.x + dx * r * 1.42f, c.y + dy * r * 1.42f),
+                        strokeWidth = w * 1.6f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+    )
 }
 
 @Composable
@@ -202,7 +236,14 @@ private fun WeatherPill(vm: LauncherViewModel) {
     } else {
         "Weather: set location"
     }
-    PillButton(text) { vm.dialog = DialogState.WeatherLocation }
+    Box(
+        Modifier
+            .tvFocus(RoundedCornerShape(50), { vm.dialog = DialogState.WeatherLocation })
+            .background(Color(0x33FFFFFF))
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+    ) {
+        Text(text, color = Color.White, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -218,8 +259,9 @@ private fun Clock() {
     Text(
         text = DateFormat.getTimeFormat(context).format(Date(now)),
         color = Color.White,
-        fontSize = 28.sp,
+        fontSize = 36.sp,
         fontWeight = FontWeight.Medium,
+        maxLines = 1,
     )
 }
 
@@ -240,12 +282,32 @@ private fun AppTile(
     app: AppEntry,
     dimmed: Boolean,
     focusRequester: FocusRequester?,
+    onLongPress: () -> Unit,
     onClick: () -> Unit,
 ) {
+    var longFired by remember { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
             .aspectRatio(16f / 9f)
+            .onPreviewKeyEvent { e ->
+                val isSelect = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                when {
+                    !isSelect -> false
+                    e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount > 0 -> {
+                        if (!longFired) {
+                            longFired = true
+                            onLongPress()
+                        }
+                        true
+                    }
+                    e.type == KeyEventType.KeyUp && longFired -> {
+                        longFired = false
+                        true
+                    }
+                    else -> false
+                }
+            }
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .alpha(if (dimmed) 0.4f else 1f)
             .tvFocus(RoundedCornerShape(14.dp), onClick)
@@ -311,6 +373,28 @@ private fun DialogHost(vm: LauncherViewModel) {
     when (val state = vm.dialog) {
         null -> Unit
 
+        DialogState.Settings -> {
+            val actions = listOf(
+                DialogAction("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles },
+                DialogAction("Choose apps") { vm.dialog = DialogState.ChooseApps },
+                DialogAction("Background") { vm.dialog = DialogState.Background },
+                DialogAction("Get apps") {
+                    vm.dialog = null
+                    Apps.launch(context, "com.android.vending")
+                },
+                DialogAction("Check for updates") {
+                    vm.dialog = null
+                    vm.checkUpdate(manual = true)
+                },
+                DialogAction("Device settings") {
+                    vm.dialog = null
+                    Apps.openSettings(context)
+                },
+                DialogAction("Close") { vm.dialog = null },
+            )
+            ActionDialog("Settings", actions) { vm.dialog = null }
+        }
+
         DialogState.Profiles -> {
             val actions = buildList {
                 vm.profiles.forEach { name ->
@@ -326,15 +410,7 @@ private fun DialogHost(vm: LauncherViewModel) {
                         vm.dialog = null
                     })
                 }
-                add(DialogAction("Check for updates") {
-                    vm.dialog = null
-                    vm.checkUpdate(manual = true)
-                })
-                add(DialogAction("Device settings") {
-                    vm.dialog = null
-                    Apps.openSettings(context)
-                })
-                add(DialogAction("Close") { vm.dialog = null })
+                add(DialogAction("Back") { vm.dialog = DialogState.Settings })
             }
             ActionDialog("Who's watching?", actions) { vm.dialog = null }
         }
@@ -373,6 +449,8 @@ private fun DialogHost(vm: LauncherViewModel) {
             ActionDialog("Background for ${vm.active}", actions) { vm.dialog = null }
         }
 
+        DialogState.ChooseApps -> ChooseAppsDialog(vm)
+
         DialogState.BackgroundImage -> BackgroundImageDialog(vm)
 
         DialogState.WeatherLocation -> WeatherLocationDialog(
@@ -388,10 +466,11 @@ private fun DialogHost(vm: LauncherViewModel) {
             val app = vm.apps.firstOrNull { it.pkg == state.pkg }
             if (app != null) {
                 val actions = listOf(
-                    DialogAction("Move earlier") { vm.move(app.pkg, -1) },
-                    DialogAction("Move later") { vm.move(app.pkg, 1) },
-                    DialogAction(if (vm.isVisible(app)) "Hide from home" else "Show on home") {
-                        vm.setVisible(app.pkg, !vm.isVisible(app))
+                    DialogAction("Move earlier") { vm.moveVisible(app.pkg, -1) },
+                    DialogAction("Move later") { vm.moveVisible(app.pkg, 1) },
+                    DialogAction("Hide from home") {
+                        vm.setVisible(app.pkg, false)
+                        vm.dialog = null
                     },
                     DialogAction("Done") { vm.dialog = null },
                 )
@@ -413,6 +492,47 @@ private fun ActionDialog(title: String, actions: List<DialogAction>, onDismiss: 
             actions.forEachIndexed { index, action ->
                 DialogButton(action.label, if (index == 0) first else null, action.onClick)
             }
+        }
+    }
+}
+
+@Composable
+private fun ChooseAppsDialog(vm: LauncherViewModel) {
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = { vm.dialog = null }) {
+        LaunchedEffect(Unit) {
+            delay(100)
+            runCatching { first.requestFocus() }
+        }
+        DialogCard("Choose apps for ${vm.active}") {
+            Text(
+                "Pick the apps to show on the home screen.",
+                color = Color(0xFFB8BEDD),
+                fontSize = 15.sp,
+            )
+            DialogButton("Done", first) { vm.dialog = null }
+            vm.ordered().forEach { app ->
+                val on = vm.isVisible(app)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .tvFocus(RoundedCornerShape(12.dp)) { vm.setVisible(app.pkg, !on) }
+                        .background(Color(0x22FFFFFF))
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(26.dp)
+                            .border(2.dp, Color.White, RoundedCornerShape(6.dp))
+                            .padding(4.dp)
+                            .background(if (on) Color(0xFF4CAF50) else Color.Transparent, RoundedCornerShape(3.dp))
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Text(app.label, color = Color.White, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            DialogButton("Done", null) { vm.dialog = null }
         }
     }
 }

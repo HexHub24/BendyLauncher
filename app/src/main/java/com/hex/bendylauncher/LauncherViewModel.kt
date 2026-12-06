@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed interface DialogState {
+    data object Settings : DialogState
+    data object ChooseApps : DialogState
     data object Profiles : DialogState
     data object NewProfile : DialogState
     data object WeatherLocation : DialogState
@@ -200,6 +202,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val to = (from + delta).coerceIn(0, list.lastIndex)
         list.removeAt(from)
         list.add(to, pkg)
+        order = list
+        store.setOrder(active, list)
+    }
+
+    /** Moves an app one step among the apps that are showing, skipping hidden ones. */
+    fun moveVisible(pkg: String, delta: Int) {
+        val visible = visibleApps().map { it.pkg }
+        val i = visible.indexOf(pkg)
+        val j = i + delta
+        if (i < 0 || j !in visible.indices) return
+        val target = visible[j]
+        val list = ordered().map { it.pkg }.toMutableList()
+        list.remove(pkg)
+        val at = list.indexOf(target)
+        list.add(if (delta > 0) at + 1 else at, pkg)
         order = list
         store.setOrder(active, list)
     }
