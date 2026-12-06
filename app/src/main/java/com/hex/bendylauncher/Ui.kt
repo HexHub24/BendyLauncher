@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed as rowItemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -147,20 +151,68 @@ fun HomeScreen(vm: LauncherViewModel) {
         ) {
             TopBar(vm)
             Spacer(Modifier.height(12.dp))
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(if (tiles.size <= 6) 3 else 4),
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                contentPadding = PaddingValues(16.dp),
-            ) {
-                itemsIndexed(tiles, key = { _, app -> app.pkg }) { index, app ->
-                    AppTile(
-                        app = app,
-                        dimmed = false,
-                        focusRequester = if (index == 0) firstFocus else null,
-                        onLongPress = { vm.dialog = DialogState.EditApp(app.pkg) },
-                    ) {
-                        Apps.launch(context, app.pkg)
+            if (vm.jfSignedIn) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item(key = "apps") {
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            rowItemsIndexed(tiles, key = { _, app -> app.pkg }) { index, app ->
+                                Box(Modifier.width(134.dp)) {
+                                    AppTile(
+                                        app = app,
+                                        dimmed = false,
+                                        focusRequester = if (index == 0) firstFocus else null,
+                                        onLongPress = { vm.dialog = DialogState.EditApp(app.pkg) },
+                                    ) { Apps.launch(context, app.pkg) }
+                                }
+                            }
+                        }
+                    }
+                    if (vm.jfContinue.isNotEmpty()) {
+                        item(key = "continue") {
+                            Column {
+                                SectionHeader("Continue Watching")
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                ) {
+                                    items(vm.jfContinue, key = { it.id }) { item -> ContinueCard(item) { vm.jfOpen(item) } }
+                                }
+                            }
+                        }
+                    }
+                    if (vm.jfLatest.isNotEmpty()) {
+                        item(key = "latest") {
+                            Column {
+                                SectionHeader("Latest")
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                ) {
+                                    items(vm.jfLatest) { item -> PosterCard(item) { vm.jfOpen(item) } }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(if (tiles.size <= 6) 3 else 4),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    contentPadding = PaddingValues(16.dp),
+                ) {
+                    itemsIndexed(tiles, key = { _, app -> app.pkg }) { index, app ->
+                        AppTile(
+                            app = app,
+                            dimmed = false,
+                            focusRequester = if (index == 0) firstFocus else null,
+                            onLongPress = { vm.dialog = DialogState.EditApp(app.pkg) },
+                        ) {
+                            Apps.launch(context, app.pkg)
+                        }
                     }
                 }
             }
@@ -277,7 +329,7 @@ private fun PillButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AppTile(
+internal fun AppTile(
     app: AppEntry,
     dimmed: Boolean,
     focusRequester: FocusRequester?,
@@ -376,6 +428,9 @@ private fun DialogHost(vm: LauncherViewModel) {
             val actions = listOf(
                 DialogAction("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles },
                 DialogAction("Choose apps") { vm.dialog = DialogState.ChooseApps },
+                DialogAction(if (vm.jfSignedIn) "Jellyfin (signed in)" else "Jellyfin") {
+                    vm.dialog = DialogState.Jellyfin
+                },
                 DialogAction("Background") { vm.dialog = DialogState.Background },
                 DialogAction("Get apps") {
                     vm.dialog = null
@@ -449,6 +504,8 @@ private fun DialogHost(vm: LauncherViewModel) {
         }
 
         DialogState.ChooseApps -> ChooseAppsDialog(vm)
+
+        DialogState.Jellyfin -> JellyfinDialog(vm)
 
         DialogState.BackgroundImage -> BackgroundImageDialog(vm)
 
@@ -600,7 +657,7 @@ private fun WeatherLocationDialog(current: String, onSave: (String) -> Unit, onD
 }
 
 @Composable
-private fun DialogCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun DialogCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = Color(0xFF1B1F3B),
@@ -616,7 +673,7 @@ private fun DialogCard(title: String, content: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
-private fun DialogButton(text: String, focusRequester: FocusRequester?, onClick: () -> Unit) {
+internal fun DialogButton(text: String, focusRequester: FocusRequester?, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()

@@ -41,6 +41,34 @@ class Store(context: Context) {
         prefs.edit().putString("bg_$profile", value).apply()
     }
 
+    /** Jellyfin server address (shared by all profiles). */
+    var jfServer: String
+        get() = prefs.getString("jf_server", null) ?: ""
+        set(value) {
+            prefs.edit().putString("jf_server", value).apply()
+        }
+
+    /** Stable id this launcher presents to Jellyfin. */
+    val deviceId: String
+        get() = prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
+            prefs.edit().putString("device_id", it).apply()
+        }
+
+    /** Per-profile Jellyfin login: token, user id, user name (empty when signed out). */
+    fun jfToken(profile: String): String = prefs.getString("jf_token_$profile", null) ?: ""
+    fun jfUserId(profile: String): String = prefs.getString("jf_uid_$profile", null) ?: ""
+    fun jfUserName(profile: String): String = prefs.getString("jf_name_$profile", null) ?: ""
+    fun setJfLogin(profile: String, token: String, userId: String, name: String) {
+        prefs.edit()
+            .putString("jf_token_$profile", token)
+            .putString("jf_uid_$profile", userId)
+            .putString("jf_name_$profile", name)
+            .apply()
+    }
+    fun clearJfLogin(profile: String) {
+        prefs.edit().remove("jf_token_$profile").remove("jf_uid_$profile").remove("jf_name_$profile").apply()
+    }
+
     fun order(profile: String): List<String> = getList("order_$profile")
     fun setOrder(profile: String, value: List<String>) = putList("order_$profile", value)
 
@@ -56,6 +84,9 @@ class Store(context: Context) {
             .remove("shown_$profile")
             .remove("hidden_$profile")
             .remove("bg_$profile")
+            .remove("jf_token_$profile")
+            .remove("jf_uid_$profile")
+            .remove("jf_name_$profile")
             .apply()
     }
 }

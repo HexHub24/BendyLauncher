@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -15,6 +16,7 @@ import kotlinx.coroutines.withContext
 sealed interface DialogState {
     data object Settings : DialogState
     data object ChooseApps : DialogState
+    data object Jellyfin : DialogState
     data object Profiles : DialogState
     data object NewProfile : DialogState
     data object WeatherLocation : DialogState
@@ -53,6 +55,147 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bgStatus by mutableStateOf("")
 
+    // Jellyfin: server is shared, sign-in is per profile.
+    var jfServer by mutableStateOf(store.jfServer)
+        private set
+    var jfName by mutableStateOf(store.jfUserName(active))
+        private set
+    var jfContinue by mutableStateOf<List<JfItem>>(emptyList())
+        private set
+    var jfLatest by mutableStateOf<List<JfItem>>(emptyList())
+        private set
+    var jfStatus by mutableStateOf("")
+    var jfCode by mutableStateOf("")
+        private set
+    var jfQuickConnect by mutableStateOf(false)
+        private set
+    private var jfJob: Job? = null
+
+    val jfSignedIn: Boolean get() = jfName.isNotEmpty()
+
+    fun jfSetServer(raw: String) {
+        val server = Jellyfin.normalize(raw)
+        if (server.isEmpty()) return
+        jfStatus = "Checking..."
+        viewModelScope.launch {
+            val id = store.deviceId
+            val ok = withContext(Dispatchers.IO) { Jellyfin.ping(server, id) }
+            if (!ok) {
+                jfStatus = "Couldn't find a Jellyfin server at $server"
+                return@launch
+            }
+            jfQuickConnect = withContext(Dispatchers.IO) { Jellyfin.quickConnectEnabled(server, id) }
+            store.jfServer = server
+            jfServer = server
+            jfStatus = ""
+        }
+    }
+
+    private fun jfFinishLogin(profile: String, login: JfLogin) {
+        store.setJfLogin(profile, login.token, login.userId, login.name)
+        jfCode = ""
+        jfStatus = ""
+        if (profile == active) {
+            jfName = login.name
+            jfRefresh()
+        }
+    }
+
+    fun jfStartQuickConnect() {
+        jfJob?.cancel()
+        val profile = active
+        val server = jfServer
+        val id = store.deviceId
+        jfStatus = "Contacting server..."
+        jfJob = viewModelScope.launch {
+            val qc = withContext(Dispatchers.IO) { Jellyfin.quickConnectStart(server, id) }
+            if (qc == null) {
+                jfStatus = "Quick Connect isn't available on that server."
+                return@launch
+            }
+            jfCode = qc.code
+            jfStatus = "Waiting for you to enter the code..."
+            repeat(100) {
+                delay(3000)
+                if (dialog != DialogState.Jellyfin) {
+                    jfCode = ""
+                    jfStatus = ""
+                    return@launch
+                }
+                val approved = withContext(Dispatchers.IO) { Jellyfin.quickConnectApproved(server, id, qc.secret) }
+                if (approved) {
+                    val login = withContext(Dispatchers.IO) { Jellyfin.loginWithQuickConnect(server, id, qc.secret) }
+                    if (login != null) jfFinishLogin(profile, login)
+                    else {
+                        jfCode = ""
+                        jfStatus = "Sign-in failed. Try again."
+                    }
+                    return@launch
+                }
+            }
+            jfCode = ""
+            jfStatus = "Code expired. Try again."
+        }
+    }
+
+    fun jfPasswordLogin(user: String, password: String) {
+        val profile = active
+        val server = jfServer
+        val id = store.deviceId
+        jfStatus = "Signing in..."
+        viewModelScope.launch {
+            val login = withContext(Dispatchers.IO) { Jellyfin.loginWithPassword(server, id, user.trim(), password) }
+            if (login != null) jfFinishLogin(profile, login)
+            else jfStatus = "Wrong name or password."
+        }
+    }
+
+    fun jfSignOut() {
+        jfJob?.cancel()
+        store.clearJfLogin(active)
+        jfName = ""
+        jfContinue = emptyList()
+        jfLatest = emptyList()
+        jfCode = ""
+        jfStatus = ""
+    }
+
+    fun jfChangeServer() {
+        jfSignOut()
+        store.jfServer = ""
+        jfServer = ""
+    }
+
+    fun jfRefresh() {
+        val profile = active
+        val token = store.jfToken(profile)
+        val userId = store.jfUserId(profile)
+        val server = jfServer
+        if (token.isEmpty() || server.isEmpty()) return
+        val id = store.deviceId
+        viewModelScope.launch {
+            val rows = withContext(Dispatchers.IO) { Jellyfin.fetchRows(server, id, token, userId) }
+            if (rows != null && profile == active) {
+                jfContinue = rows.continueWatching
+                jfLatest = rows.latest
+            }
+        }
+    }
+
+    /** Opens the Jellyfin app, then (best effort) asks it to play this item from where it left off. */
+    fun jfOpen(item: JfItem) {
+        val ctx = getApplication<Application>()
+        Apps.launch(ctx, Jellyfin.APP_PACKAGE)
+        val profile = active
+        val token = store.jfToken(profile)
+        val userId = store.jfUserId(profile)
+        val server = jfServer
+        val id = store.deviceId
+        viewModelScope.launch(Dispatchers.IO) {
+            Jellyfin.remotePlay(server, id, token, userId, item)
+        }
+    }
+
     // Self-update: "" hides the pill; otherwise it shows this text.
     var updateStatus by mutableStateOf("")
         private set
@@ -62,6 +205,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     init {
         loadBackground()
         checkUpdate(manual = false)
+        jfRefresh()
     }
 
     fun checkUpdate(manual: Boolean) {
@@ -154,6 +298,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             apps = withContext(Dispatchers.Default) { Apps.load(getApplication<Application>()) }
         }
+        jfRefresh()
     }
 
     fun refreshWeather() {
@@ -236,6 +381,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         hidden = store.hidden(name)
         loadBackground()
         editMode = false
+        jfJob?.cancel()
+        jfCode = ""
+        jfStatus = ""
+        jfName = store.jfUserName(name)
+        jfContinue = emptyList()
+        jfLatest = emptyList()
+        jfRefresh()
     }
 
     fun addProfile(name: String) {

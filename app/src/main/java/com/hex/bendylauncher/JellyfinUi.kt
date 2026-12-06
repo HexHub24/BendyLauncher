@@ -1,0 +1,246 @@
+package com.hex.bendylauncher
+
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+
+private val imageCache = LruCache<String, ImageBitmap>(60)
+private val CardColor = Color(0xFF232A4A)
+
+private fun fetchBitmap(url: String): ImageBitmap? {
+    return try {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 8_000
+        conn.readTimeout = 15_000
+        try {
+            if (conn.responseCode !in 200..299) return null
+            BitmapFactory.decodeStream(conn.inputStream)?.asImageBitmap()
+        } finally {
+            conn.disconnect()
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+@Composable
+private fun RemoteImage(url: String, modifier: Modifier) {
+    var bitmap by remember(url) { mutableStateOf(imageCache.get(url)) }
+    LaunchedEffect(url) {
+        if (bitmap == null && url.isNotEmpty()) {
+            val loaded = withContext(Dispatchers.IO) { fetchBitmap(url) }
+            if (loaded != null) {
+                imageCache.put(url, loaded)
+                bitmap = loaded
+            }
+        }
+    }
+    val image = bitmap
+    if (image != null) {
+        Image(bitmap = image, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+    } else {
+        Box(modifier)
+    }
+}
+
+@Composable
+fun SectionHeader(text: String) {
+    Text(
+        text,
+        color = Color.White,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(start = 16.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+fun ContinueCard(item: JfItem, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .width(190.dp)
+            .height(107.dp)
+            .tvFocus(RoundedCornerShape(10.dp), onClick)
+            .background(CardColor)
+    ) {
+        if (item.landscapeUrl.isNotEmpty()) RemoteImage(item.landscapeUrl, Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD000000))))
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 8.dp, end = 8.dp, bottom = 10.dp)
+        ) {
+            Text(
+                item.title,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (item.subtitle.isNotEmpty()) {
+                Text(
+                    item.subtitle,
+                    color = Color(0xFFD0D4EA),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (item.progress > 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(item.progress)
+                    .height(4.dp)
+                    .background(Color(0xFFAA5CC3))
+            )
+        }
+    }
+}
+
+@Composable
+fun PosterCard(item: JfItem, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .width(88.dp)
+            .height(132.dp)
+            .tvFocus(RoundedCornerShape(8.dp), onClick)
+            .background(CardColor),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (item.posterUrl.isNotEmpty()) {
+            RemoteImage(item.posterUrl, Modifier.fillMaxSize())
+        } else {
+            Text(
+                item.title,
+                color = Color.White,
+                fontSize = 12.sp,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun JellyfinDialog(vm: LauncherViewModel) {
+    var passwordMode by remember { mutableStateOf(false) }
+    var server by remember { mutableStateOf(vm.jfServer) }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val hint = Color(0xFFB8BEDD)
+
+    Dialog(onDismissRequest = { vm.dialog = null }) {
+        DialogCard("Jellyfin") {
+            when {
+                vm.jfServer.isEmpty() -> {
+                    Text("Your server address, for example 192.168.1.50:8096", color = hint, fontSize = 15.sp)
+                    OutlinedTextField(
+                        value = server,
+                        onValueChange = { server = it },
+                        singleLine = true,
+                        label = { Text("Server address") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (vm.jfStatus.isNotEmpty()) Text(vm.jfStatus, color = Color.White, fontSize = 15.sp)
+                    DialogButton("Connect", null) { vm.jfSetServer(server) }
+                    DialogButton("Close", null) { vm.dialog = null }
+                }
+
+                !vm.jfSignedIn -> {
+                    Text("Server: ${vm.jfServer}\nSigning in for profile: ${vm.active}", color = hint, fontSize = 15.sp)
+                    if (passwordMode) {
+                        OutlinedTextField(
+                            value = user,
+                            onValueChange = { user = it },
+                            singleLine = true,
+                            label = { Text("Jellyfin user name") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            label = { Text("Password") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (vm.jfStatus.isNotEmpty()) Text(vm.jfStatus, color = Color.White, fontSize = 15.sp)
+                        DialogButton("Sign in", null) { vm.jfPasswordLogin(user, password) }
+                        DialogButton("Back", null) { passwordMode = false }
+                    } else {
+                        if (vm.jfCode.isNotEmpty()) {
+                            Text(
+                                "On your phone, open Jellyfin, go to Settings > Quick Connect and enter:",
+                                color = hint,
+                                fontSize = 15.sp,
+                            )
+                            Text(vm.jfCode, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+                        } else if (vm.jfQuickConnect) {
+                            DialogButton("Sign in with Quick Connect", null) { vm.jfStartQuickConnect() }
+                        } else {
+                            Text("Quick Connect is off on this server, so use your password.", color = hint, fontSize = 15.sp)
+                        }
+                        if (vm.jfStatus.isNotEmpty()) Text(vm.jfStatus, color = Color.White, fontSize = 15.sp)
+                        DialogButton("Sign in with password", null) { passwordMode = true }
+                        DialogButton("Change server", null) { vm.jfChangeServer() }
+                        DialogButton("Close", null) { vm.dialog = null }
+                    }
+                }
+
+                else -> {
+                    Text("Signed in as ${vm.jfName}\nServer: ${vm.jfServer}", color = hint, fontSize = 15.sp)
+                    DialogButton("Refresh now", null) {
+                        vm.jfRefresh()
+                        vm.dialog = null
+                    }
+                    DialogButton("Sign out", null) { vm.jfSignOut() }
+                    DialogButton("Change server", null) { vm.jfChangeServer() }
+                    DialogButton("Close", null) { vm.dialog = null }
+                }
+            }
+        }
+    }
+}
