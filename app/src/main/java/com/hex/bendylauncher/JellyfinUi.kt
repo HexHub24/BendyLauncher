@@ -348,10 +348,10 @@ fun GameCard(game: Game, onClick: () -> Unit) {
     Column(
         Modifier
             .width(190.dp)
-            .height(107.dp)
+            .height(96.dp)
             .tvFocus(RoundedCornerShape(10.dp), onClick)
             .background(CardColor)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         GameTeamRow(game.awayAbbr, game.awayLogo, if (game.started) game.awayScore else "")

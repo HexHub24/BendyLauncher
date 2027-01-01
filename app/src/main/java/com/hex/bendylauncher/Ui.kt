@@ -153,61 +153,63 @@ fun HomeScreen(vm: LauncherViewModel) {
             TopBar(vm)
             Spacer(Modifier.height(12.dp))
             if (vm.jfSignedIn || vm.games.isNotEmpty()) {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    item(key = "apps") {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        ) {
-                            rowItemsIndexed(tiles, key = { _, app -> app.pkg }) { index, app ->
-                                Box(Modifier.width(134.dp)) {
-                                    AppTile(
-                                        app = app,
-                                        dimmed = false,
-                                        focusRequester = if (index == 0) firstFocus else null,
-                                        onLongPress = { vm.dialog = DialogState.EditApp(app.pkg) },
-                                    ) { Apps.launch(context, app.pkg) }
+                Row(Modifier.fillMaxSize()) {
+                    if (vm.games.isNotEmpty()) {
+                        Column(Modifier.width(212.dp)) {
+                            SectionHeader("Games")
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                items(vm.games, key = { it.id }) { g ->
+                                    GameCard(g) { Apps.launch(context, "com.google.android.youtube.tvunplugged") }
                                 }
                             }
                         }
+                        Spacer(Modifier.width(16.dp))
                     }
-                    if (vm.games.isNotEmpty()) {
-                        item(key = "games") {
-                            Column {
-                                SectionHeader("Games")
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                ) {
-                                    items(vm.games, key = { it.id }) { g ->
-                                        GameCard(g) { Apps.launch(context, "com.google.android.youtube.tvunplugged") }
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item(key = "apps") {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            ) {
+                                rowItemsIndexed(tiles, key = { _, app -> app.pkg }) { index, app ->
+                                    Box(Modifier.width(90.dp)) {
+                                        AppTile(
+                                            app = app,
+                                            dimmed = false,
+                                            focusRequester = if (index == 0) firstFocus else null,
+                                            square = true,
+                                            onLongPress = { vm.dialog = DialogState.EditApp(app.pkg) },
+                                        ) { Apps.launch(context, app.pkg) }
                                     }
                                 }
                             }
                         }
-                    }
-                    if (vm.jfContinue.isNotEmpty()) {
-                        item(key = "continue") {
-                            Column {
-                                SectionHeader("Continue Watching")
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                ) {
-                                    items(vm.jfContinue, key = { it.id }) { item -> ContinueCard(item) { vm.jfOpen(item) } }
+                        if (vm.jfContinue.isNotEmpty()) {
+                            item(key = "continue") {
+                                Column {
+                                    SectionHeader("Continue Watching")
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    ) {
+                                        items(vm.jfContinue, key = { it.id }) { item -> ContinueCard(item) { vm.jfOpen(item) } }
+                                    }
                                 }
                             }
                         }
-                    }
-                    if (vm.jfLatest.isNotEmpty()) {
-                        item(key = "latest") {
-                            Column {
-                                SectionHeader("Latest")
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                                ) {
-                                    items(vm.jfLatest) { item -> PosterCard(item) { vm.jfOpen(item) } }
+                        if (vm.jfLatest.isNotEmpty()) {
+                            item(key = "latest") {
+                                Column {
+                                    SectionHeader("Latest")
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    ) {
+                                        items(vm.jfLatest) { item -> PosterCard(item) { vm.jfOpen(item) } }
+                                    }
                                 }
                             }
                         }
@@ -355,13 +357,14 @@ internal fun AppTile(
     dimmed: Boolean,
     focusRequester: FocusRequester?,
     onLongPress: () -> Unit,
+    square: Boolean = false,
     onClick: () -> Unit,
 ) {
     var longFired by remember { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
-            .aspectRatio(16f / 9f)
+            .aspectRatio(if (square) 1f else 16f / 9f)
             .onPreviewKeyEvent { e ->
                 val isSelect = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
                 when {
@@ -386,28 +389,11 @@ internal fun AppTile(
             .background(TileColor),
         contentAlignment = Alignment.Center,
     ) {
-        if (app.banner != null) {
-            Image(
-                bitmap = app.banner,
-                contentDescription = app.label,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(bitmap = app.icon, contentDescription = null, modifier = Modifier.size(64.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    app.label,
-                    color = Color.White,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
-        }
+        Image(
+            bitmap = app.icon,
+            contentDescription = app.label,
+            modifier = if (square) Modifier.fillMaxSize(0.62f) else Modifier.size(84.dp),
+        )
         if (dimmed) {
             Text(
                 "Hidden",
