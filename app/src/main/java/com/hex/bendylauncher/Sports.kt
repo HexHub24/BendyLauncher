@@ -53,7 +53,6 @@ object Sports {
         val zone = ZoneId.systemDefault()
         val fmt = DateTimeFormatter.ofPattern("yyyyMMdd")
         val today = LocalDate.now(zone)
-        val range = "${today.minusDays(2).format(fmt)}-${today.plusDays(8).format(fmt)}"
         val now = System.currentTimeMillis()
         val live = mutableListOf<Game>()
         val upcoming = mutableListOf<Game>()
@@ -62,9 +61,19 @@ object Sports {
         for (f in following) {
             try {
                 val base = "https://site.api.espn.com/apis/site/v2/sports/${f.sport}/${f.league}/scoreboard"
-                // The date-range form shows upcoming games; if ESPN rejects it, use plain "today".
-                val body = try { get("$base?dates=$range") } catch (e: Exception) { get(base) }
-                val events = JSONObject(body).optJSONArray("events") ?: continue
+                // Ask for one day at a time (the form ESPN reliably supports): yesterday through a week out.
+                val events = org.json.JSONArray()
+                var failures = 0
+                for (offset in -1..7) {
+                    val day = today.plusDays(offset.toLong()).format(fmt)
+                    try {
+                        val arr = JSONObject(get("$base?dates=$day")).optJSONArray("events") ?: continue
+                        for (k in 0 until arr.length()) events.put(arr.getJSONObject(k))
+                    } catch (e: Exception) {
+                        failures++
+                    }
+                }
+                if (failures == 9) throw java.io.IOException("no response")
                 for (i in 0 until events.length()) {
                   try {
                     val e = events.getJSONObject(i)
