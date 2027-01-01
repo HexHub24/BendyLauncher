@@ -24,6 +24,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Pick up newly installed / removed apps every time we come back to the home screen.
         vm.reload()
+        // Keep the Home-button service on after updates (needs the one-time permission grant).
+        HomeService.ensureEnabled(this)
     }
 
     override fun onNewIntent(intent: Intent) {

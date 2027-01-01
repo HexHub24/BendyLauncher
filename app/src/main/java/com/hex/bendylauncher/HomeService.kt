@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 
@@ -56,6 +57,29 @@ class HomeService : AccessibilityService() {
             ) ?: return false
             val me = ComponentName(context, HomeService::class.java).flattenToString()
             return enabled.split(':').any { it.equals(me, ignoreCase = true) }
+        }
+
+        /**
+         * Switches the service on by itself, if the one-time permission has been granted with:
+         * pm grant com.hex.bendylauncher android.permission.WRITE_SECURE_SETTINGS
+         * Does nothing otherwise.
+         */
+        fun ensureEnabled(context: Context) {
+            if (isEnabled(context)) return
+            if (context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") !=
+                PackageManager.PERMISSION_GRANTED
+            ) return
+            try {
+                val resolver = context.contentResolver
+                val me = ComponentName(context, HomeService::class.java).flattenToString()
+                val current = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
+                val list = current.split(':').filter { it.isNotBlank() }.toMutableList()
+                if (list.none { it.equals(me, ignoreCase = true) }) list += me
+                Settings.Secure.putString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, list.joinToString(":"))
+                Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            } catch (e: Exception) {
+                // Not allowed on this device: the manual steps still work.
+            }
         }
 
         fun openSettings(context: Context) {
