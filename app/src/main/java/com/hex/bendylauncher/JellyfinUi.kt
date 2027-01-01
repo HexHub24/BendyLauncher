@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
@@ -59,7 +60,7 @@ private fun fetchBitmap(url: String): ImageBitmap? {
 }
 
 @Composable
-private fun RemoteImage(url: String, modifier: Modifier) {
+internal fun RemoteImage(url: String, modifier: Modifier) {
     var bitmap by remember(url) { mutableStateOf(imageCache.get(url)) }
     LaunchedEffect(url) {
         if (bitmap == null && url.isNotEmpty()) {
@@ -339,5 +340,42 @@ fun CopySettingsDialog(vm: LauncherViewModel) {
                 vm.dialog = null
             }
         }
+    }
+}
+
+@androidx.compose.runtime.Composable
+fun GameCard(game: Game, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .width(190.dp)
+            .height(107.dp)
+            .tvFocus(RoundedCornerShape(10.dp), onClick)
+            .background(CardColor)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        GameTeamRow(game.awayAbbr, game.awayLogo, if (game.started) game.awayScore else "")
+        GameTeamRow(game.homeAbbr, game.homeLogo, if (game.started) game.homeScore else "")
+        Text(
+            game.status,
+            color = if (game.live) Color(0xFFFF6B6B) else Color(0xFFB8BEDD),
+            fontSize = 13.sp,
+            fontWeight = if (game.live) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun GameTeamRow(abbr: String, logo: String, score: String) {
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RemoteImage(logo, Modifier.size(22.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+        Text(abbr, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(score, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
     }
 }

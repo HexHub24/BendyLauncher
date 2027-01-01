@@ -152,7 +152,7 @@ fun HomeScreen(vm: LauncherViewModel) {
         ) {
             TopBar(vm)
             Spacer(Modifier.height(12.dp))
-            if (vm.jfSignedIn) {
+            if (vm.jfSignedIn || vm.games.isNotEmpty()) {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item(key = "apps") {
                         LazyRow(
@@ -167,6 +167,21 @@ fun HomeScreen(vm: LauncherViewModel) {
                                         focusRequester = if (index == 0) firstFocus else null,
                                         onLongPress = { vm.dialog = DialogState.EditApp(app.pkg) },
                                     ) { Apps.launch(context, app.pkg) }
+                                }
+                            }
+                        }
+                    }
+                    if (vm.games.isNotEmpty()) {
+                        item(key = "games") {
+                            Column {
+                                SectionHeader("Games")
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                ) {
+                                    items(vm.games, key = { it.id }) { g ->
+                                        GameCard(g) { Apps.launch(context, "com.google.android.youtube.tvunplugged") }
+                                    }
                                 }
                             }
                         }
@@ -449,6 +464,9 @@ private fun DialogHost(vm: LauncherViewModel) {
                     "Connections" to listOf(
                         SettingsItem("Jellyfin", if (vm.jfSignedIn) "Signed in" else "Not set up") { vm.dialog = DialogState.Jellyfin },
                         SettingsItem("TV inputs", if (vm.tvHost.isNotEmpty()) vm.tvHost else "Not set up") { vm.dialog = DialogState.TvInputs },
+                        SettingsItem("Sports scores", if (vm.sportsOn) "On: Lakers, Seahawks, Fever" else "Off") {
+                            vm.setSports(!vm.sportsOn)
+                        },
                         SettingsItem("Copy settings", "Send to another TV") {
                             vm.backupStatus = ""
                             vm.dialog = DialogState.CopySettings

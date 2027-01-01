@@ -57,6 +57,13 @@ class Store(context: Context) {
             prefs.edit().putString("tv_type", value).apply()
         }
 
+    /** Show the sports scores row. */
+    var sportsOn: Boolean
+        get() = prefs.getBoolean("sports_on", true)
+        set(value) {
+            prefs.edit().putBoolean("sports_on", value).apply()
+        }
+
     /** Network address of the TV (for switching inputs). */
     var tvHost: String
         get() = prefs.getString("tv_host", null) ?: ""

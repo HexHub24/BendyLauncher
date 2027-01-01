@@ -310,7 +310,32 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var pending: Updater.Release? = null
     private var busy = false
 
+    var sportsOn by mutableStateOf(store.sportsOn)
+    var games by mutableStateOf<List<Game>>(emptyList())
+    private var sportsJob: Job? = null
+
+    fun setSports(on: Boolean) {
+        store.sportsOn = on
+        sportsOn = on
+        if (!on) games = emptyList()
+        startSports()
+    }
+
+    private fun startSports() {
+        sportsJob?.cancel()
+        if (!sportsOn) return
+        sportsJob = viewModelScope.launch {
+            while (true) {
+                val result = withContext(Dispatchers.IO) { runCatching { Sports.fetch() }.getOrNull() }
+                // Keep the last good list if this refresh failed (e.g. no network yet at boot).
+                if (result != null) games = result
+                delay(if (result == null) 15_000L else if (result.any { it.live }) 60_000L else 300_000L)
+            }
+        }
+    }
+
     init {
+        startSports()
         loadBackground()
         checkUpdate(manual = false)
         jfRefresh()
