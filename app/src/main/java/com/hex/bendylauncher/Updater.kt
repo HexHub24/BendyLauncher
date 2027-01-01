@@ -1,6 +1,10 @@
 package com.hex.bendylauncher
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.pm.PackageInstaller
+import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -81,12 +85,59 @@ object Updater {
             )
             return false
         }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-        return true
+        return try {
+            sessionInstall(context, file)
+            true
+        } catch (e: Exception) {
+            // Fall back to the plain system installer.
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            true
+        }
+    }
+
+    /**
+     * Installs through a PackageInstaller session, like an app store does. Android doesn't
+     * apply the "restricted settings" lock (which blocks accessibility) to apps installed this
+     * way, so the Home button keeps working after updates.
+     */
+    private fun sessionInstall(context: Context, file: File) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(context.packageName)
+        if (Build.VERSION.SDK_INT >= 33) params.setPackageSource(PackageInstaller.PACKAGE_SOURCE_STORE)
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+        }
+        val id = installer.createSession(params)
+        installer.openSession(id).use { session ->
+            file.inputStream().use { input ->
+                session.openWrite("bendy", 0, file.length()).use { out ->
+                    input.copyTo(out)
+                    session.fsync(out)
+                }
+            }
+            val intent = Intent(context, InstallResultReceiver::class.java).setPackage(context.packageName)
+            val pending = PendingIntent.getBroadcast(
+                context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+            session.commit(pending.intentSender)
+        }
+    }
+}
+
+/** Receives the installer's result; shows the confirmation screen when Android asks for it. */
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1) == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+            confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (confirm != null) context.startActivity(confirm)
+        }
     }
 }
