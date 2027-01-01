@@ -228,8 +228,10 @@ private fun TopBar(vm: LauncherViewModel) {
         GearButton { vm.dialog = DialogState.Settings }
         Spacer(Modifier.width(16.dp))
         Text(vm.active, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-        Spacer(Modifier.width(20.dp))
-        PillButton("Inputs") { vm.dialog = DialogState.TvInputs }
+        if (vm.tvHost.isNotEmpty()) {
+            Spacer(Modifier.width(20.dp))
+            PillButton("Inputs") { vm.dialog = DialogState.TvInputs }
+        }
         if (vm.updateStatus.isNotEmpty()) {
             Spacer(Modifier.width(20.dp))
             PillButton(vm.updateStatus) {
