@@ -464,7 +464,10 @@ private fun DialogHost(vm: LauncherViewModel) {
                     "Connections" to listOf(
                         SettingsItem("Jellyfin", if (vm.jfSignedIn) "Signed in" else "Not set up") { vm.dialog = DialogState.Jellyfin },
                         SettingsItem("TV inputs", if (vm.tvHost.isNotEmpty()) vm.tvHost else "Not set up") { vm.dialog = DialogState.TvInputs },
-                        SettingsItem("Sports scores", if (vm.sportsOn) "On: Lakers, Seahawks, Fever" else "Off") {
+                        SettingsItem("Sports scores", if (!vm.sportsOn) "Off"
+                            else if (vm.sportsNote.isNotEmpty()) vm.sportsNote
+                            else if (vm.games.isEmpty()) "On, no games nearby"
+                            else "On: Lakers, Seahawks, Fever") {
                             vm.setSports(!vm.sportsOn)
                         },
                         SettingsItem("Copy settings", "Send to another TV") {

@@ -44,8 +44,12 @@ object Sports {
         }
     }
 
+    /** What went wrong on the last fetch, for the settings screen ("" = fine). */
+    @Volatile var lastError: String = ""
+
     /** Blocking. Live games first, then what's coming up, then the latest result. */
     fun fetch(): List<Game> {
+        lastError = ""
         val zone = ZoneId.systemDefault()
         val fmt = DateTimeFormatter.ofPattern("yyyyMMdd")
         val today = LocalDate.now(zone)
@@ -57,9 +61,12 @@ object Sports {
 
         for (f in following) {
             try {
-                val url = "https://site.api.espn.com/apis/site/v2/sports/${f.sport}/${f.league}/scoreboard?limit=200&dates=$range"
-                val events = JSONObject(get(url)).optJSONArray("events") ?: continue
+                val base = "https://site.api.espn.com/apis/site/v2/sports/${f.sport}/${f.league}/scoreboard"
+                // The date-range form shows upcoming games; if ESPN rejects it, use plain "today".
+                val body = try { get("$base?dates=$range") } catch (e: Exception) { get(base) }
+                val events = JSONObject(body).optJSONArray("events") ?: continue
                 for (i in 0 until events.length()) {
+                  try {
                     val e = events.getJSONObject(i)
                     val comp = e.getJSONArray("competitions").getJSONObject(0)
                     val teams = comp.getJSONArray("competitors")
@@ -102,9 +109,13 @@ object Sports {
                         "pre" -> if (startMs > now - 3 * 3600_000L) upcoming += game
                         else -> if (now - startMs < 36 * 3600_000L) finals += game
                     }
+                  } catch (e: Exception) {
+                    lastError = "Bad game data: ${e.message}"
+                  }
                 }
             } catch (e: Exception) {
                 // One league failing shouldn't hide the others.
+                lastError = "${f.league.uppercase()}: ${e.javaClass.simpleName} ${e.message ?: ""}".take(60)
             }
         }
         val next = upcoming.sortedBy { it.startMs }.take(3)

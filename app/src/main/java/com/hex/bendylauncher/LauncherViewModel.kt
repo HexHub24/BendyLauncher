@@ -312,6 +312,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     var sportsOn by mutableStateOf(store.sportsOn)
     var games by mutableStateOf<List<Game>>(emptyList())
+    var sportsNote by mutableStateOf("")
     private var sportsJob: Job? = null
 
     fun setSports(on: Boolean) {
@@ -329,6 +330,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 val result = withContext(Dispatchers.IO) { runCatching { Sports.fetch() }.getOrNull() }
                 // Keep the last good list if this refresh failed (e.g. no network yet at boot).
                 if (result != null) games = result
+                sportsNote = Sports.lastError
                 delay(if (result == null) 15_000L else if (result.any { it.live }) 60_000L else 300_000L)
             }
         }
