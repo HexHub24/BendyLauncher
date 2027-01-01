@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import java.util.Date
 
@@ -423,6 +424,8 @@ private fun LabelTile(label: String, onClick: () -> Unit) {
 
 private class DialogAction(val label: String, val onClick: () -> Unit)
 
+private class SettingsItem(val title: String, val subtitle: String, val onClick: () -> Unit)
+
 @Composable
 private fun DialogHost(vm: LauncherViewModel) {
     val context = LocalContext.current
@@ -430,40 +433,43 @@ private fun DialogHost(vm: LauncherViewModel) {
         null -> Unit
 
         DialogState.Settings -> {
-            val actions = listOf(
-                DialogAction("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles },
-                DialogAction("Choose apps") { vm.dialog = DialogState.ChooseApps },
-                DialogAction("TV inputs") { vm.dialog = DialogState.TvInputs },
-                DialogAction("Copy settings to another TV") {
-                    vm.backupStatus = ""
-                    vm.dialog = DialogState.CopySettings
-                },
-                DialogAction(if (vm.jfSignedIn) "Jellyfin (signed in)" else "Jellyfin") {
-                    vm.dialog = DialogState.Jellyfin
-                },
-                DialogAction("Background") { vm.dialog = DialogState.Background },
-                DialogAction("Get apps") {
-                    vm.dialog = null
-                    Apps.launch(context, "com.android.vending")
-                },
-                DialogAction(
-                    if (HomeService.isEnabled(context)) "Home button: on (tap to change)"
-                    else "Make Home button open BendyLauncher"
-                ) {
-                    vm.dialog = null
-                    HomeService.openSettings(context)
-                },
-                DialogAction("Check for updates") {
-                    vm.dialog = null
-                    vm.checkUpdate(manual = true)
-                },
-                DialogAction("Device settings") {
-                    vm.dialog = null
-                    Apps.openSettings(context)
-                },
-                DialogAction("Close") { vm.dialog = null },
+            val homeOn = HomeService.isEnabled(context)
+            SettingsDialog(
+                onDismiss = { vm.dialog = null },
+                sections = listOf(
+                    "Home screen" to listOf(
+                        SettingsItem("Profile", vm.active) { vm.dialog = DialogState.Profiles },
+                        SettingsItem("Choose apps", "${vm.visibleApps().size} shown") { vm.dialog = DialogState.ChooseApps },
+                        SettingsItem("Background", "Wallpaper and colors") { vm.dialog = DialogState.Background },
+                        SettingsItem("Get apps", "Open the Play Store") {
+                            vm.dialog = null
+                            Apps.launch(context, "com.android.vending")
+                        },
+                    ),
+                    "Connections" to listOf(
+                        SettingsItem("Jellyfin", if (vm.jfSignedIn) "Signed in" else "Not set up") { vm.dialog = DialogState.Jellyfin },
+                        SettingsItem("TV inputs", if (vm.tvHost.isNotEmpty()) vm.tvHost else "Not set up") { vm.dialog = DialogState.TvInputs },
+                        SettingsItem("Copy settings", "Send to another TV") {
+                            vm.backupStatus = ""
+                            vm.dialog = DialogState.CopySettings
+                        },
+                    ),
+                    "This TV" to listOf(
+                        SettingsItem("Home button", if (homeOn) "On" else "Off, tap to fix") {
+                            vm.dialog = null
+                            HomeService.openSettings(context)
+                        },
+                        SettingsItem("Check for updates", "Get the latest version") {
+                            vm.dialog = null
+                            vm.checkUpdate(manual = true)
+                        },
+                        SettingsItem("Device settings", "Wi-Fi, display, sound") {
+                            vm.dialog = null
+                            Apps.openSettings(context)
+                        },
+                    ),
+                ),
             )
-            ActionDialog("Settings", actions) { vm.dialog = null }
         }
 
         DialogState.Profiles -> {
@@ -552,6 +558,67 @@ private fun DialogHost(vm: LauncherViewModel) {
                     DialogAction("Done") { vm.dialog = null },
                 )
                 ActionDialog(app.label, actions) { vm.dialog = null }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDialog(
+    sections: List<Pair<String, List<SettingsItem>>>,
+    onDismiss: () -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(100)
+        runCatching { first.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color(0xF21B1F3B),
+            modifier = Modifier.widthIn(min = 640.dp, max = 760.dp),
+        ) {
+            Column(
+                Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Settings", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Text("Press Back to close", color = Color(0xFF8E94B8), fontSize = 14.sp)
+                }
+                var isFirst = true
+                sections.forEach { (heading, items) ->
+                    Text(
+                        heading.uppercase(),
+                        color = Color(0xFF8E94B8),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
+                    )
+                    items.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            pair.forEach { item ->
+                                val mod = if (isFirst) Modifier.focusRequester(first) else Modifier
+                                isFirst = false
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .then(mod)
+                                        .tvFocus(RoundedCornerShape(14.dp), item.onClick)
+                                        .background(Color(0x22FFFFFF))
+                                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                                ) {
+                                    Text(item.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Medium)
+                                    Text(item.subtitle, color = Color(0xFFB8BEDD), fontSize = 14.sp, maxLines = 1)
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
             }
         }
     }
