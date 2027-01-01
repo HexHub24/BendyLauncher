@@ -1,6 +1,8 @@
 package com.hex.bendylauncher
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Tiny SharedPreferences-backed store for profiles and per-profile layout.
@@ -48,6 +50,20 @@ class Store(context: Context) {
             prefs.edit().putString("jf_server", value).apply()
         }
 
+    /** Which kind of TV this box is plugged into: "roku" or "fire". */
+    var tvType: String
+        get() = prefs.getString("tv_type", null) ?: "roku"
+        set(value) {
+            prefs.edit().putString("tv_type", value).apply()
+        }
+
+    /** Network address of the TV (for switching inputs). */
+    var tvHost: String
+        get() = prefs.getString("tv_host", null) ?: ""
+        set(value) {
+            prefs.edit().putString("tv_host", value).apply()
+        }
+
     /** Stable id this launcher presents to Jellyfin. */
     val deviceId: String
         get() = prefs.getString("device_id", null) ?: java.util.UUID.randomUUID().toString().also {
@@ -77,6 +93,59 @@ class Store(context: Context) {
 
     fun hidden(profile: String): Set<String> = getList("hidden_$profile").toSet()
     fun setHidden(profile: String, value: Set<String>) = putList("hidden_$profile", value.toList())
+
+    /** Everything worth copying to another TV. Jellyfin sign-in tokens are deliberately left out. */
+    fun exportJson(): String {
+        val root = JSONObject()
+        root.put("v", 1)
+        root.put("profiles", JSONArray(profiles))
+        root.put("active", active)
+        root.put("weatherCity", weatherCity)
+        root.put("jfServer", jfServer)
+        val perProfile = JSONObject()
+        for (name in profiles) {
+            perProfile.put(
+                name,
+                JSONObject()
+                    .put("order", JSONArray(order(name)))
+                    .put("shown", JSONArray(shown(name).toList()))
+                    .put("hidden", JSONArray(hidden(name).toList()))
+                    .put("bg", background(name))
+            )
+        }
+        root.put("p", perProfile)
+        return root.toString()
+    }
+
+    /** Replaces profiles and layouts with an exported copy. Returns false if the text isn't a valid export. */
+    fun importJson(text: String): Boolean {
+        try {
+            val root = JSONObject(text)
+            if (root.optInt("v", 0) != 1) return false
+            val names = root.getJSONArray("profiles").let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+            if (names.isEmpty()) return false
+            val perProfile = root.getJSONObject("p")
+            fun strings(arr: JSONArray?): List<String> =
+                if (arr == null) emptyList() else (0 until arr.length()).map { arr.getString(it) }
+
+            for (old in profiles) if (old !in names) deleteProfile(old)
+            profiles = names
+            for (name in names) {
+                val p = perProfile.optJSONObject(name) ?: continue
+                setOrder(name, strings(p.optJSONArray("order")))
+                setShown(name, strings(p.optJSONArray("shown")).toSet())
+                setHidden(name, strings(p.optJSONArray("hidden")).toSet())
+                setBackground(name, p.optString("bg", "wp:aurora"))
+            }
+            active = root.optString("active", names.first()).takeIf { it in names } ?: names.first()
+            weatherCity = root.optString("weatherCity", "")
+            val server = root.optString("jfServer", "")
+            if (server.isNotEmpty()) jfServer = server
+            return true
+        } catch (e: Exception) {
+            return false
+        }
+    }
 
     fun deleteProfile(profile: String) {
         prefs.edit()

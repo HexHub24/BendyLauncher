@@ -228,6 +228,8 @@ private fun TopBar(vm: LauncherViewModel) {
         GearButton { vm.dialog = DialogState.Settings }
         Spacer(Modifier.width(16.dp))
         Text(vm.active, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Spacer(Modifier.width(20.dp))
+        PillButton("Inputs") { vm.dialog = DialogState.TvInputs }
         if (vm.updateStatus.isNotEmpty()) {
             Spacer(Modifier.width(20.dp))
             PillButton(vm.updateStatus) {
@@ -278,7 +280,8 @@ private fun WeatherPill(vm: LauncherViewModel) {
     LaunchedEffect(vm.weatherCity) {
         while (true) {
             vm.refreshWeather()
-            delay(20 * 60_000L)
+            // Right after boot the network may not be up yet: retry quickly until a reading arrives.
+            delay(if (vm.weather == null) 15_000L else 20 * 60_000L)
         }
     }
     val info = vm.weather
@@ -428,6 +431,11 @@ private fun DialogHost(vm: LauncherViewModel) {
             val actions = listOf(
                 DialogAction("Profile: ${vm.active}") { vm.dialog = DialogState.Profiles },
                 DialogAction("Choose apps") { vm.dialog = DialogState.ChooseApps },
+                DialogAction("TV inputs") { vm.dialog = DialogState.TvInputs },
+                DialogAction("Copy settings to another TV") {
+                    vm.backupStatus = ""
+                    vm.dialog = DialogState.CopySettings
+                },
                 DialogAction(if (vm.jfSignedIn) "Jellyfin (signed in)" else "Jellyfin") {
                     vm.dialog = DialogState.Jellyfin
                 },
@@ -513,6 +521,10 @@ private fun DialogHost(vm: LauncherViewModel) {
         DialogState.ChooseApps -> ChooseAppsDialog(vm)
 
         DialogState.Jellyfin -> JellyfinDialog(vm)
+
+        DialogState.TvInputs -> TvInputsDialog(vm)
+
+        DialogState.CopySettings -> CopySettingsDialog(vm)
 
         DialogState.BackgroundImage -> BackgroundImageDialog(vm)
 

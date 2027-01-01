@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Instant
 
 /** One poster / card on the home screen. */
 class JfItem(
@@ -222,34 +223,86 @@ object Jellyfin {
         return JfItem(id, title, subtitle, landscape, poster, ticks, progress)
     }
 
+    private fun tvSessions(server: String, deviceId: String, token: String, userId: String): List<JSONObject>? {
+        val r = call("GET", "$server/Sessions?ControllableByUserId=$userId", deviceId, token) ?: return null
+        if (r.code != 200) return null
+        return try {
+            val arr = JSONArray(r.body)
+            (0 until arr.length()).map { arr.getJSONObject(it) }.filter {
+                it.optBoolean("SupportsRemoteControl", false) &&
+                    it.optString("Client").contains("Android TV", ignoreCase = true)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun activityAge(session: JSONObject): Long {
+        return try {
+            System.currentTimeMillis() - Instant.parse(session.getString("LastActivityDate")).toEpochMilli()
+        } catch (e: Exception) {
+            Long.MAX_VALUE
+        }
+    }
+
+    /** Picks the Jellyfin session that belongs to this TV: matching device name first, else the most recently active. */
+    private fun pickSession(candidates: List<JSONObject>, deviceNames: List<String>): JSONObject? {
+        if (candidates.isEmpty()) return null
+        val names = deviceNames.filter { it.isNotBlank() }
+        val byName = candidates.filter { s ->
+            names.any { n -> s.optString("DeviceName").equals(n, ignoreCase = true) }
+        }
+        val pool = byName.ifEmpty { candidates }
+        // We just launched the app, so its session is the one that was active moments ago.
+        return pool.minByOrNull { activityAge(it) }
+    }
+
+    private fun hasNowPlaying(sessions: List<JSONObject>?, sessionId: String): Boolean {
+        val s = sessions?.firstOrNull { it.optString("Id") == sessionId } ?: return false
+        return s.optJSONObject("NowPlayingItem") != null
+    }
+
     /**
-     * Best effort: ask the Jellyfin app on THIS TV (already launched) to play the item, resuming where it left off.
-     * Does nothing if no matching session shows up in time.
+     * Best effort: after the Jellyfin app has been launched, wait until it has a live session on THIS TV,
+     * give it a moment to finish starting, then ask it to play the item (resuming where it left off).
+     * Verifies playback began and retries a couple of times. Returns true once something is playing.
      */
-    fun remotePlay(server: String, deviceId: String, token: String, userId: String, item: JfItem): Boolean {
-        val sessionsUrl = "$server/Sessions?ControllableByUserId=$userId"
-        repeat(6) {
-            val r = call("GET", sessionsUrl, deviceId, token)
-            if (r != null && r.code == 200) {
-                try {
-                    val arr = JSONArray(r.body)
-                    val candidates = (0 until arr.length()).map { arr.getJSONObject(it) }.filter {
-                        it.optBoolean("SupportsRemoteControl", false) &&
-                            it.optString("Client").contains("Android TV", ignoreCase = true)
-                    }
-                    val mine = candidates.firstOrNull { it.optString("DeviceName").equals(Build.MODEL, ignoreCase = true) }
-                        ?: candidates.singleOrNull()
-                    if (mine != null) {
-                        val url = "$server/Sessions/${mine.getString("Id")}/Playing?playCommand=PlayNow" +
-                            "&itemIds=${item.id}&startPositionTicks=${item.positionTicks}"
-                        val play = call("POST", url, deviceId, token)
-                        return play != null && play.code in 200..299
-                    }
-                } catch (e: Exception) {
-                    // try again below
-                }
+    fun remotePlay(
+        server: String,
+        deviceId: String,
+        token: String,
+        userId: String,
+        item: JfItem,
+        deviceNames: List<String>,
+    ): Boolean {
+        var session: JSONObject? = null
+        var warm = false
+        // Wait up to ~30 seconds for a fresh session (cold start of the app can be slow).
+        for (attempt in 0 until 20) {
+            val candidates = tvSessions(server, deviceId, token, userId)
+            val picked = if (candidates != null) pickSession(candidates, deviceNames) else null
+            if (picked != null && activityAge(picked) < 90_000) {
+                session = picked
+                warm = attempt == 0
+                break
             }
             Thread.sleep(1500)
+        }
+        val id = session?.optString("Id") ?: return false
+
+        // A cold-started app is still loading its home screen; commands sent too early produce errors.
+        Thread.sleep(if (warm) 800 else 3500)
+
+        repeat(3) {
+            val url = "$server/Sessions/$id/Playing?playCommand=PlayNow" +
+                "&itemIds=${item.id}&startPositionTicks=${item.positionTicks}"
+            val play = call("POST", url, deviceId, token)
+            if (play != null && play.code in 200..299) {
+                Thread.sleep(3500)
+                if (hasNowPlaying(tvSessions(server, deviceId, token, userId), id)) return true
+            } else {
+                Thread.sleep(2000)
+            }
         }
         return false
     }

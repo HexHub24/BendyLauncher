@@ -244,3 +244,100 @@ fun JellyfinDialog(vm: LauncherViewModel) {
         }
     }
 }
+
+@Composable
+fun TvInputsDialog(vm: LauncherViewModel) {
+    var host by remember { mutableStateOf(vm.tvHost) }
+    var type by remember { mutableStateOf(vm.tvType) }
+    var editing by remember { mutableStateOf(vm.tvHost.isEmpty()) }
+    val hint = Color(0xFFB8BEDD)
+    Dialog(onDismissRequest = { vm.dialog = null }) {
+        DialogCard("TV inputs") {
+            if (editing) {
+                DialogButton(
+                    if (type == TvControl.ROKU) "TV type: Roku TV (tap to change)" else "TV type: Fire TV (tap to change)",
+                    null,
+                ) { type = if (type == TvControl.ROKU) TvControl.FIRE else TvControl.ROKU }
+                Text(
+                    if (type == TvControl.ROKU) {
+                        "On the Roku TV: Settings > System > Advanced system settings > Control by mobile apps > " +
+                            "Network access: Default or Permissive. Then enter its address (Settings > Network > About)."
+                    } else {
+                        "On the Fire TV, turn on ADB debugging in Developer options, then enter its address."
+                    },
+                    color = hint,
+                    fontSize = 15.sp,
+                )
+                OutlinedTextField(
+                    value = host,
+                    onValueChange = { host = it },
+                    singleLine = true,
+                    label = { Text("TV address, for example 192.168.1.60") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DialogButton("Save", null) {
+                    vm.tvSetup(type, host)
+                    editing = host.isBlank()
+                }
+                DialogButton("Close", null) { vm.dialog = null }
+            } else {
+                TvControl.inputsFor(vm.tvType).forEach { input ->
+                    DialogButton(input.label, null) { vm.tvSwitch(input) }
+                }
+                if (vm.tvStatus.isNotEmpty()) Text(vm.tvStatus, color = Color.White, fontSize = 15.sp)
+                DialogButton("Change TV type or address (${TvControl.typeName(vm.tvType)})", null) {
+                    host = vm.tvHost
+                    type = vm.tvType
+                    editing = true
+                }
+                DialogButton("Close", null) { vm.dialog = null }
+            }
+        }
+    }
+}
+
+@Composable
+fun CopySettingsDialog(vm: LauncherViewModel) {
+    var host by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    val hint = Color(0xFFB8BEDD)
+    Dialog(onDismissRequest = {
+        vm.backupStopSharing()
+        vm.dialog = null
+    }) {
+        DialogCard("Copy settings between TVs") {
+            Text(
+                "Copies profiles, app layouts and backgrounds. Jellyfin sign-ins are not copied.",
+                color = hint,
+                fontSize = 15.sp,
+            )
+            if (vm.sharing) {
+                Text(vm.backupStatus, color = Color.White, fontSize = 18.sp)
+                DialogButton("Stop sharing", null) { vm.backupStopSharing() }
+            } else {
+                DialogButton("Share this TV's settings", null) { vm.backupShare() }
+                Text("Or copy FROM another TV that is sharing:", color = hint, fontSize = 15.sp)
+                OutlinedTextField(
+                    value = host,
+                    onValueChange = { host = it },
+                    singleLine = true,
+                    label = { Text("Other TV's address") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it },
+                    singleLine = true,
+                    label = { Text("4-digit code") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (vm.backupStatus.isNotEmpty()) Text(vm.backupStatus, color = Color.White, fontSize = 15.sp)
+                DialogButton("Copy from that TV", null) { vm.backupImport(host, pin) }
+            }
+            DialogButton("Close", null) {
+                vm.backupStopSharing()
+                vm.dialog = null
+            }
+        }
+    }
+}

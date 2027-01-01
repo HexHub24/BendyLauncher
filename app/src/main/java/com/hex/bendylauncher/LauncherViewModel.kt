@@ -17,6 +17,8 @@ sealed interface DialogState {
     data object Settings : DialogState
     data object ChooseApps : DialogState
     data object Jellyfin : DialogState
+    data object TvInputs : DialogState
+    data object CopySettings : DialogState
     data object Profiles : DialogState
     data object NewProfile : DialogState
     data object WeatherLocation : DialogState
@@ -166,6 +168,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         jfServer = ""
     }
 
+    private var jfRefreshJob: Job? = null
+
     fun jfRefresh() {
         val profile = active
         val token = store.jfToken(profile)
@@ -173,11 +177,18 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val server = jfServer
         if (token.isEmpty() || server.isEmpty()) return
         val id = store.deviceId
-        viewModelScope.launch {
-            val rows = withContext(Dispatchers.IO) { Jellyfin.fetchRows(server, id, token, userId) }
-            if (rows != null && profile == active) {
-                jfContinue = rows.continueWatching
-                jfLatest = rows.latest
+        jfRefreshJob?.cancel()
+        jfRefreshJob = viewModelScope.launch {
+            // After a reboot the network can take a while to come up, so retry for a few minutes.
+            repeat(20) { attempt ->
+                val rows = withContext(Dispatchers.IO) { Jellyfin.fetchRows(server, id, token, userId) }
+                if (profile != active) return@launch
+                if (rows != null) {
+                    jfContinue = rows.continueWatching
+                    jfLatest = rows.latest
+                    return@launch
+                }
+                delay(if (attempt < 6) 10_000L else 30_000L)
             }
         }
     }
@@ -191,8 +202,105 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val userId = store.jfUserId(profile)
         val server = jfServer
         val id = store.deviceId
+        val names = listOf(
+            android.os.Build.MODEL,
+            android.provider.Settings.Global.getString(ctx.contentResolver, "device_name") ?: "",
+        )
         viewModelScope.launch(Dispatchers.IO) {
-            Jellyfin.remotePlay(server, id, token, userId, item)
+            Jellyfin.remotePlay(server, id, token, userId, item, names)
+        }
+    }
+
+    // Copying settings between TVs.
+    var backupStatus by mutableStateOf("")
+    var sharing by mutableStateOf(false)
+        private set
+
+    fun backupShare() {
+        val pin = (1000..9999).random().toString()
+        val ok = Backup.startSharing(store.exportJson(), pin)
+        sharing = ok
+        backupStatus = if (ok) {
+            val ip = Backup.localAddress().ifEmpty { "this TV's address" }
+            "Sharing for 5 minutes.\nOn the other TV enter: $ip\nCode: $pin"
+        } else {
+            "Couldn't start sharing. Try again."
+        }
+    }
+
+    fun backupStopSharing() {
+        Backup.stopSharing()
+        sharing = false
+        backupStatus = ""
+    }
+
+    fun backupImport(host: String, pin: String) {
+        if (host.isBlank() || pin.isBlank()) return
+        val ctx = getApplication<Application>()
+        backupStatus = "Copying..."
+        viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) { Backup.fetch(host, pin) }
+            if (text == null) {
+                backupStatus = "Couldn't reach the other TV. Check the address and code, and that it is still sharing."
+                return@launch
+            }
+            val ok = store.importJson(text)
+            if (!ok) {
+                backupStatus = "That didn't look like BendyLauncher settings."
+                return@launch
+            }
+            withContext(Dispatchers.IO) { Backup.fetchBackgroundImages(ctx, store) }
+            reloadFromStore()
+            backupStatus = "Done. Settings copied."
+        }
+    }
+
+    private fun reloadFromStore() {
+        profiles = store.profiles
+        active = store.active
+        order = store.order(active)
+        shown = store.shown(active)
+        hidden = store.hidden(active)
+        weatherCity = store.weatherCity
+        weather = null
+        refreshWeather()
+        jfServer = store.jfServer
+        jfName = store.jfUserName(active)
+        jfContinue = emptyList()
+        jfLatest = emptyList()
+        loadBackground()
+        jfRefresh()
+    }
+
+    // Fire TV input switching.
+    var tvHost by mutableStateOf(store.tvHost)
+        private set
+    var tvType by mutableStateOf(store.tvType)
+        private set
+    var tvStatus by mutableStateOf("")
+
+    fun tvSetup(type: String, raw: String) {
+        val clean = raw.trim()
+        store.tvType = type
+        store.tvHost = clean
+        tvType = type
+        tvHost = clean
+        tvStatus = ""
+    }
+
+    fun tvSwitch(input: TvControl.Input) {
+        val host = tvHost
+        if (host.isEmpty()) return
+        val type = tvType
+        val ctx = getApplication<Application>()
+        tvStatus = if (type == TvControl.FIRE) {
+            "Sending ${input.label}... (the first time, approve the request on the TV)"
+        } else {
+            "Sending ${input.label}..."
+        }
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) { TvControl.send(ctx, type, host, input) }
+            tvStatus = if (error == null) "Sent ${input.label}" else "Couldn't reach the TV: $error"
         }
     }
 
